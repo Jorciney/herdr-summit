@@ -16,6 +16,7 @@ It follows [RECIPE.md](RECIPE.md): it tells you what the mod runs before copying
 
 - Click a tab to show it, drag it to move it, double-click to rename it.
 - Files and Git open the side panel; press the shown one again to close it.
+- On [Summit Cockpit](../summit-cockpit/), the buttons after the chip switch between Home, Work, Inbox, To-do and Runbook.
 
 ## Needs
 

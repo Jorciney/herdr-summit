@@ -16,7 +16,7 @@ For the agent adding Summit to the Herdr home (`~/.config/herdr-app`). Summit is
      - `find`: the Git panel's search for repositories (Manygit) and the Viewer's wiki links.
      - `env`: the Git panel's fetch, pull and push, with Git's login prompts off.
      - `open` and `open -R` (files that open in their app, Reveal in Finder, web links), `pbcopy` (Copy Path), `trash` (Move to Trash), `mkdir`.
-     - `hc`: `hc machine ls --json` every 15 s in Spaces; `hc machine rm` and `hc machine add` only when the person clicks Connect on a rebuilt machine; `hc read <terminal>` in the link handler, which reads the clicked terminal's text (the last 400 lines) when the ⌘-clicked text isn't a whole path.
+     - `hc`: `hc machine ls --json` every 15 s in Spaces; `hc machine rm` and `hc machine add` only when the person clicks Connect on a rebuilt machine; `hc label` on the terminals of a session the person drags onto another space; `hc read <terminal>` in the link handler, which reads the clicked terminal's text (the last 400 lines) when the ⌘-clicked text isn't a whole path.
      - For a space on another machine, the `git`, listing and search programs run there.
    - **Files outside the mods' folders:**
      - The folders and files the person shows, opens, searches and edits. Files changes files only when the person asks it to. The Git panel changes them only through the git actions the person picks. The Viewer writes the files the person edits.

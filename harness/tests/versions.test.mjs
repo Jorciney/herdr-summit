@@ -77,9 +77,14 @@ test("bump releases what's under Unreleased: CHANGELOG heading, mod.json, README
     for (const d of ["harness", "summit", "summit-tabs"]) cpSync(join(root, d), join(copy, d), { recursive: true, filter: (s) => !s.includes("node_modules") && !s.endsWith(".png") && !s.endsWith(".gif") });
     const log = join(copy, "summit-tabs/CHANGELOG.md");
     const run = (...args) => execFileSync(join(copy, "harness/bump"), args, { env: { ...process.env, SUMMIT_REPO: copy }, encoding: "utf8", stdio: "pipe" });
+    const { readFileSync, writeFileSync } = await import("node:fs");
+    // The copy starts as a package at 1.0.0 with nothing unreleased, whatever the clone's is at now.
+    const manifest = join(copy, "summit-tabs/mods/summit-tabs/mod.json"), readme = join(copy, "summit-tabs/README.md");
+    writeFileSync(log, "# Changelog\n\n## 1.0.0 - 2026-12-10\n\n- First release.\n");
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, "utf8")), version: "1.0.0" }, null, 2));
+    writeFileSync(readme, readFileSync(readme, "utf8").replace(/\bVersion \d+\.\d+\.\d+\./, "Version 1.0.0."));
     // Nothing under Unreleased: nothing to release.
     assert.throws(() => run("summit-tabs", "patch"), /nothing under "## Unreleased"/);
-    const { readFileSync, writeFileSync } = await import("node:fs");
     writeFileSync(log, readFileSync(log, "utf8").replace(/^## 1\.0\.0/m, "## Unreleased\n\n- A fix.\n\n## 1.0.0"));
     assert.match(run("summit-tabs", "minor"), /summit-tabs 1\.1\.0/);
     assert.match(readFileSync(log, "utf8"), /^## 1\.1\.0 - \d{4}-\d{2}-\d{2}\n\n- A fix\.\n\n## 1\.0\.0/m);

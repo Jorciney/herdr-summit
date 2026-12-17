@@ -7,6 +7,7 @@ projects' code and keep those projects' licences, as listed below.
 Herdr (https://herdr.dev), Apache License 2.0 (LICENSE-herdr.txt)
   These files are derived from mods and layouts that ship with Herdr, and have been changed:
   - summit/layouts/summit.json             from Herdr's "main" layout (0.1.16)
+  - summit-cockpit/layouts/summit-cockpit.json  from summit.json, so from the same layout
   - summit-files/mods/summit-files/main.js from Herdr's "files" mod
   - summit-spaces/mods/summit-spaces/main.js from Herdr's "spaces" mod
   - summit-tabs/mods/summit-tabs/main.js   from Herdr's "tabs" mod (0.1.20)
@@ -27,3 +28,8 @@ Manygit (https://github.com/rabeeh-ta/manygit)
 Lucide icons (https://lucide.dev), ISC
   - the SVG icons in summit-files, summit-git, summit-go-to-file, summit-spaces and summit-viewer
     (LICENSE-lucide.txt next to them)
+
+Cockpit (https://github.com/quaresc/cockpit), MIT
+  - summit-cockpit/layouts/summit-cockpit.json  the Home, Inbox, To-do and Runbook nodes follow
+                                           Cockpit's own "cockpit" layout, so its views and
+                                           navigation work unchanged; no code copied

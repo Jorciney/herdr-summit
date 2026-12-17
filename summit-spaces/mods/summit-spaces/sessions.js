@@ -2,6 +2,7 @@
 // (icon, what the agent says it's doing, how long in its state, status) or, with no agent,
 // as its terminal (program, title, folder). Tree lines join them to the space. Hovered, a row
 // offers to close it. A sub-agent without a pane isn't listed here; the Agents list shows those.
+// A row dragged onto another space moves there (move.js); the Spaces view keeps what is dragged.
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -69,8 +70,10 @@ function closeButton(t, view, s) {
 }
 
 // One session row. `rail`: where the space's tree line runs (px from the list's left edge);
-// `last`: its line ends here; `view`: the Spaces view, which keeps the hovered and armed rows.
-function row(t, s, rail, last, now, view) {
+// `last`: its line ends here; `view`: the Spaces view, which keeps the hovered, armed and dragged
+// rows; `w`: the space the row is under.
+function row(t, s, rail, last, now, view, w) {
+  const dragged = view.pressedSession?.s.key === s.key && view.overSpace !== null;
   const on = s.focused;
   const hovered = view.hoveredSession === s.key || view.armed?.key === s.key;
   return h_flex().id(`session-${s.key}`).relative().h(26).flex_none().pl(rail + 16).pr(8).gap(7).items_center()
@@ -83,7 +86,13 @@ function row(t, s, rail, last, now, view) {
       cx.notify();
     })
     .tooltip([s.name, s.tab.named ? null : `tab ${s.tab.index}`, s.detail].filter(Boolean).join(" · "))
-    .on_click(() => run("pane.focus", { pane: s.pane }))
+    .when(dragged, (el) => el.opacity(0.5))
+    // A press starts a drag; released on this row it is a click. Over or on a row of another
+    // space, a dragged session goes to that space, as on the space's own row.
+    .on_mouse_down("left", () => view.pressSession(s, w))
+    .on_mouse_move((_e, cx) => view.sessionOver(w, cx))
+    .on_mouse_up("left", (_e, cx) => view.dropSession(w, cx))
+    .on_click(() => { run("pane.focus", { pane: s.pane }); view.toWork(); })
     // The line down from the space, and its elbow into this row.
     .when(!last, (el) => el.child(div().absolute().left(rail).top(0).bottom(0).border_l(1.5).border_color(t.input)))
     .child(div().absolute().left(rail).top(0).h(13).w(9).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input))
@@ -100,9 +109,9 @@ function row(t, s, rail, last, now, view) {
 }
 
 // The space's row with its sessions under it, as one child of the list (it scrolls by children).
-export function withSessions(spaceRow, t, list, rail, view) {
+export function withSessions(spaceRow, t, list, rail, view, w) {
   if (!list.length) return spaceRow;
   const now = Date.now();
   return v_flex().flex_none().child(spaceRow)
-    .children(list.map((s, i) => row(t, s, rail, i === list.length - 1, now, view)));
+    .children(list.map((s, i) => row(t, s, rail, i === list.length - 1, now, view, w)));
 }

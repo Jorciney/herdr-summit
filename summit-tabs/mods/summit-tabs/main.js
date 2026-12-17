@@ -1,7 +1,7 @@
 // Changed from Herdr's "tabs" mod (herdr.dev), Apache License 2.0: see LICENSE-herdr.txt. The changes are Summit's (MIT).
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, exec, appHome, readTextFile, watchFolder, checking } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, exec, appHome, readTextFile, watchFolder, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -10,6 +10,42 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
+}
+
+// Screens: a layout may put the work area (the tab's panes and the side panel) in a stack "center"
+// as its child "work", beside other screens such as Cockpit's Home, Inbox, To-do and Runbook. The
+// bar then shows a button per screen. A layout without that stack has none.
+const SCREENS = "center", WORK = "work";
+// The panel's Artifacts view has Cockpit's id for what an agent shows, so Cockpit opens it itself.
+const ARTIFACTS = "show";
+const SCREEN_NAMES = { home: "Home", work: "Work", inbox: "Inbox", todo: "To-do", runbook: "Runbook" };
+const screenName = (id) => SCREEN_NAMES[id] ?? id.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+// The mod a screen shows, if it is one mod's view.
+function modOf(node) {
+  if (node?.content?.mod) return node.content.mod;
+  for (const child of node?.children ?? []) { const m = modOf(child); if (m) return m; }
+  return null;
+}
+// The layout's screens ({ id, name, on, cockpit }), or none.
+function screensOf(root) {
+  const stack = find(root, SCREENS);
+  if (stack?.type !== "stack" || !(stack.children ?? []).some((c) => c.id === WORK)) return [];
+  const active = stack.active ?? stack.children[0]?.id;
+  return stack.children.filter((c) => !c.hidden).map((c) => ({ id: c.id, name: screenName(c.id), on: c.id === active, cockpit: c.id !== WORK && modOf(c) === "cockpit" }));
+}
+// Shows a screen. Cockpit keeps the shown one in shared "cockpit.app" and gives a view of its own
+// the keyboard on `cockpit.show:<screen>`, as its own navigation does.
+function showScreen(root, id) {
+  const all = screensOf(root), to = all.find((x) => x.id === id);
+  if (!to) return;
+  run("layout.select", { stack: SCREENS, child: id });
+  if (all.some((x) => x.cockpit)) setShared("cockpit.app", id);
+  if (to.cockpit) run(`cockpit.show:${id}`);
+}
+// The tab's panes and the side panel are on Work: what acts on them goes there first.
+function toWork(root) {
+  const all = screensOf(root);
+  if (all.length && !all.find((x) => x.id === WORK)?.on) showScreen(root, WORK);
 }
 
 // The space's avatar colors, as the Spaces list draws them (shared "space.colors" holds a
@@ -63,13 +99,16 @@ export default class Tabs extends View {
   // Files and Git open the side panel on their panel, or close it when it's already that one.
   togglePanel(id) {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (panel && !panel.hidden && body?.active === id) run("layout.hide", { id: "panel" });
+    const all = screensOf(root), away = all.length > 0 && !all.find((x) => x.id === WORK)?.on;
+    toWork(root);
+    // From another screen, the button brings the panel along: it never closes one nobody was looking at.
+    if (!away && panel && !panel.hidden && body?.active === id) run("layout.hide", { id: "panel" });
     else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
   }
 
   // The live tests can't click: when the file data/smoke/summit-tabs.on is there (not empty) as the bar
-  // starts, it takes [{ op: "panel", id: "files" | "graph" }] from data/smoke/summit-tabs.json (as a
-  // click on Files or Git does) and writes what it shows to data/smoke-state/summit-tabs.json, from
+  // starts, it takes [{ op: "panel", id: "files" | "graph" } | { op: "screen", id }] from data/smoke/summit-tabs.json
+  // (as a click on Files or Git, or on a screen's button, does) and writes what it shows to data/smoke-state/summit-tabs.json, from
   // the frame that draws it. Otherwise this does nothing.
   listenForTests(cx) {
     const dir = `${appHome()}/data/smoke`;
@@ -81,7 +120,11 @@ export default class Tabs extends View {
         const r = await exec("sh", ["-c", 'mv "$1/summit-tabs.json" "$1/summit-tabs.taken" 2>/dev/null && cat "$1/summit-tabs.taken" && rm -f "$1/summit-tabs.taken"', "take", dir]).catch(() => null);
         let ops = [];
         try { ops = r?.code === 0 && r.stdout.trim() ? JSON.parse(r.stdout) : []; } catch {}
-        for (const op of Array.isArray(ops) ? ops : [ops]) if (op?.op === "panel" && ["files", "graph"].includes(op.id)) this.togglePanel(op.id);
+        for (const op of Array.isArray(ops) ? ops : [ops]) {
+          if (op?.op === "panel" && ["files", "graph", ARTIFACTS].includes(op.id)) this.togglePanel(op.id);
+          // { op: "screen", id }: as a click on that screen's button.
+          else if (op?.op === "screen") showScreen(layout(), op.id);
+        }
         cx.notify();
         try { await watchFolder(dir); } catch { return; }
       }
@@ -174,7 +217,7 @@ export default class Tabs extends View {
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
           if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
-          else run("tab.select", { id: c.id });
+          else { run("tab.select", { id: c.id }); toWork(layout()); }
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
@@ -190,7 +233,9 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Changes is gone: the Git panel (summit-git) shows uncommitted changes and commits them.
-    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter(id => id !== "changes"), "graph"];
+    // Artifacts: a third panel, on a layout whose panel has one (a child "show" of panel-body: Summit Cockpit).
+    const artifacts = (body?.children ?? []).some((c) => c.id === ARTIFACTS);
+    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter(id => id !== "changes"), "graph", ...(artifacts ? [ARTIFACTS] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -199,12 +244,24 @@ export default class Tabs extends View {
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => this.togglePanel(id)).child(svg(icon).size(14)).child(label);
     };
-    if (this.testing) this.publish(cx, { space: space?.name ?? null, tabs: shown.map((c) => label(c, panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id))),
-      panel: panel && !panel.hidden ? body?.active ?? null : null, buttons: [...(enabled.includes("files") ? ["files"] : []), "graph"] });
+    const screens = screensOf(root);
+    // Another tab or space shown by any route (the Agents list, a key, a command) means its terminals:
+    // Work is shown. Not from Home: Cockpit shows an agent beside it, and goes to Work itself.
+    const front = `${space?.id} ${selected}`, on = screens.find((x) => x.on)?.id;
+    if (this.front !== undefined && front !== this.front && screens.length && on !== WORK && on !== "home") showScreen(root, WORK);
+    this.front = front;
+    const screenButton = (x) => h_flex().id(`screen-${x.id}`).h(26).px(8).flex_none().items_center().rounded(6)
+      .text_size(12).bg(x.on ? t.selected : t.chrome).text_color(x.on ? t.foreground : t.muted)
+      .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+      .on_click(() => showScreen(layout(), x.id)).child(x.name);
+    if (this.testing) this.publish(cx, { screens: screens.map((x) => x.id), screen: screens.find((x) => x.on)?.id ?? null, space: space?.name ?? null, tabs: shown.map((c) => label(c, panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id))),
+      panel: panel && !panel.hidden ? body?.active ?? null : null, buttons: [...(enabled.includes("files") ? ["files"] : []), "graph", ...(artifacts ? [ARTIFACTS] : [])] });
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
       .when(Boolean(space), el => el.child(spaceChip(t, space, stop))
+        .child(div().w(1).h(18).mx(5).flex_none().bg(t.border)))
+      .when(screens.length > 0, el => el.children(screens.map(screenButton))
         .child(div().w(1).h(18).mx(5).flex_none().bg(t.border)))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
@@ -212,6 +269,7 @@ export default class Tabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .child(panelButton("graph", "Git", "mods/summit-git/icons/graph.svg"))
+      .when(artifacts, el => el.child(panelButton(ARTIFACTS, "Artifacts", "mods/summit-tabs/artifacts.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/summit-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/summit-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/summit-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

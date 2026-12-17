@@ -14,7 +14,7 @@ It needs Herdr's shipped `workspace-chrome` and `pane` mods (it draws their icon
    - **Programs:**
      - `git`, in each space's folder, on that space's machine: `git rev-parse --path-format=absolute --show-toplevel`, `git rev-parse --path-format=absolute --git-common-dir`, `git symbolic-ref -q HEAD` and `git rev-list --left-right --count HEAD...@{upstream}`. These only read.
      - The space menu, when it opens: `git rev-parse --show-toplevel` and `git rev-parse --path-format=absolute --git-common-dir`.
-     - `hc machine ls --json` every 15 s. `hc machine rm` and `hc machine add` only when the person clicks Connect on a rebuilt machine.
+     - `hc machine ls --json` every 15 s. `hc machine rm` and `hc machine add` only when the person clicks Connect on a rebuilt machine. `hc label <terminal> herdr.space=<space> herdr.tab=<new tab>` on each terminal of a session the person drags onto another space.
    - **Files outside its folder:** it watches local repositories' git folders for changes. It draws icons from Herdr's shipped `workspace-chrome` and `pane` mods. It writes no files.
    - **Network:** it makes no requests itself. Connect pairs a rebuilt machine again through `hc`, as Herdr's own list does.
    - **Test hook:** as the list starts, it reads `data/smoke/summit-spaces.on` in the Herdr home. Only when that file exists and isn't empty does it run `sh` to take requests from `data/smoke/summit-spaces.json`, watch `data/smoke/` and write `data/smoke-state/summit-spaces.json`. An install never creates that file.
@@ -72,7 +72,13 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
 - **Clicking a session** focuses its pane (`pane.focus`). Hovering one replaces its details with a close button (`pane/close.svg`). An agent alone in its tab, or a tab without an agent, closes the tab (`tab.close`; Herdr asks first for a space's last tab). An agent beside other panes closes its pane (`pane.close`). A working or blocked agent asks first: the button becomes "Close?" in `blocked` color for 4 seconds, and a second click closes it.
 - **Clicking a group's header** opens or closes it. Closed groups are kept across restarts.
 - **Dragging a space** onto another space of the same machine moves it there (`space.move`) and puts it in that space's group, or in none. A 2 px `accent` line shows where it lands (below when moving down, above when moving up); the dragged row fades to half. Dropping it on a group's header puts it in that group (the header turns `selected` with an `accent` border). A space can't be dropped on another machine's rows or groups.
+- **On a layout with screens** (Summit Cockpit: a stack `center` whose child `work` holds the terminals), a click on a space or a session while another screen is shown also shows Work (`layout.select {stack: "center", child: "work"}`, and shared `cockpit.app` when a screen is Cockpit's). A click on the shown space then only does that: its sessions stay as they are.
 - **Dragging a group** onto another group's header, or onto one of its spaces, moves it to that place. A 2 px `accent` line shows above or below the target.
+- **Dragging a session** (an agent's row or a terminal's) onto another space, or onto one of that space's sessions, moves it there as a new tab. While it is held over another space, that space's row has a `selected` fill and a 1 px `accent` outline, and the held row is at half opacity. Released on its own row it is a click; on its own space or a group's header, nothing moves.
+  - An agent's row takes the agent's terminal. A tab's row (no agent) takes every terminal of the tab, into one new tab; how they were split is not kept.
+  - The terminal keeps running: its pane is taken away (`terminal.park`), then it is labelled for the other space and a new tab id (`hc label`), where Herdr shows it. A tab the person named, moved whole, keeps its name (`tab.rename` once the new tab is there).
+  - A space left without a tab closes, as Herdr closes a space with its last tab.
+  - Only between spaces of this computer: with either space on another machine, nothing moves and a warning says so (`notify`). If `hc label` fails, the terminals get their panes back (`terminal.keep {place: "tab"}`) and an error says why.
 - **Herdr's order follows the list**: groups first, in their order, each with its spaces, then the spaces in no group, per machine. The list runs `space.move` until Herdr's order matches, so ⌃1… and `space.next` follow the groups.
 - **Right-clicking a space** opens a popup (230 px wide): Rename, New worktree and Open worktree (in a repo), Remove worktree (in a linked worktree), then "Move to <group>" for each other group of its machine, "Remove from <group>" when it is in one, "New group…", and Close. Rename and Close run Herdr's own `space.rename` and `space.close` without a name or confirmation, as Herdr's own menu does, so Herdr asks the person.
 - **Right-clicking a group** opens its menu: New space here, Rename group…, Move up (not on the first), Move down (not on the last), New group…, Delete group (keeps its spaces). Moves stay among that machine's groups. Deleting leaves its spaces in no group.
@@ -84,13 +90,13 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
 
 ## Built from
 
-- **`summit-spaces`** (`main.js`, `sessions.js`, `model.js`, `groups.js`, `icons/`). Placed with no props. It is a clone of Herdr's shipped `spaces` mod from Herdr 0.1.20 (`mod.json` keeps `"cloned_from": { "name": "spaces", "version": "0.1.20" }`; Herdr's code is Apache-2.0, see the repo's `LICENSE-herdr.txt`). From Herdr unchanged: machine headers, login and reconnect, avatars and `space.colors`, the git tail and worktree nesting, drag to reorder, the rail and scrolling into view. New here: the sessions (`sessions.js` draws them, `model.js` decides what they are and are called), the groups (`groups.js`), click-to-fold on the shown space, the header's group button and the menus.
+- **`summit-spaces`** (`main.js`, `sessions.js`, `model.js`, `groups.js`, `move.js`, `icons/`). Placed with no props. It is a clone of Herdr's shipped `spaces` mod from Herdr 0.1.20 (`mod.json` keeps `"cloned_from": { "name": "spaces", "version": "0.1.20" }`; Herdr's code is Apache-2.0, see the repo's `LICENSE-herdr.txt`). From Herdr unchanged: machine headers, login and reconnect, avatars and `space.colors`, the git tail and worktree nesting, drag to reorder, the rail and scrolling into view. New here: the sessions (`sessions.js` draws them, `model.js` decides what they are and are called), the groups (`groups.js`), click-to-fold on the shown space, the header's group button and the menus, and moving a session to another space (`move.js`).
 - **`summit-spaces-menu`** (`main.js`, `groups.js`): a helper mod, by `props().view`:
   - `{ view: "space", id }`: a space's menu, opened as a popup 230 × at most 420.
   - `{ view: "group", id }`: a group's menu, popup 230 × at most 260.
   - `{ view: "name", action: "new" | "rename", id?, space?, machine? }`: the name dialog, 380 wide. `id` is the group to rename; `space` goes into a new group; `machine` is the new group's machine.
   - Its space items copy Herdr's shipped `menu` mod's space items and their worktree check.
-- **`herdr` functions**: `spaces`, `machines`, `panes`, `agents`, `focused`, `layout`, `theme`, `window`, `shared`, `setShared`, `run`, `openOverlay`, `closeOverlay`, `props`, `exec`, `hc`, `watchFolder`, `readTextFile`, `appHome`, `checking`; `localStorage`.
+- **`herdr` functions**: `spaces`, `machines`, `panes`, `agents`, `focused`, `layout`, `theme`, `window`, `shared`, `setShared`, `run`, `openOverlay`, `closeOverlay`, `props`, `exec`, `hc`, `notify`, `watchFolder`, `readTextFile`, `appHome`, `checking`; `localStorage`.
 - **Commands**: `space.select`, `space.move`, `space.new` (with `machine`), `space.rename`, `space.close`, `pane.focus`, `pane.close`, `tab.close`, `app.settings` (`section: "machines"`).
 - **Overlays it opens**: `summit-spaces-menu` (above), Herdr's `worktree` (`{ space, action }`) and `machine-add`.
 - **Shared state**:
@@ -98,7 +104,7 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
   - `summit-spaces.groups.pending`: `{ group, known: [space ids], at }`, left by New space here for Spaces to file the next new space.
   - `space.colors`: Herdr's key, shared with its own sidebar and picker. Spaces gives each new space (not `~`) the least-used of the six colors and drops colors of spaces that are gone.
 - **`localStorage`** (per mod): `sessions.folded`, `groups.folded`, `machines.folded`, `machines.reconnecting`.
-- **Programs**: `git rev-parse --path-format=absolute --show-toplevel`, `git rev-parse --path-format=absolute --git-common-dir`, `git symbolic-ref -q HEAD`, `git rev-list --left-right --count HEAD...@{upstream}` (at most 6 places at once, two runs each); `hc machine ls --json`, `hc machine rm`, `hc machine add`. The menu runs `git rev-parse --show-toplevel` and `git rev-parse --path-format=absolute --git-common-dir` once when it opens. `sh` runs only for the test hook.
+- **Programs**: `git rev-parse --path-format=absolute --show-toplevel`, `git rev-parse --path-format=absolute --git-common-dir`, `git symbolic-ref -q HEAD`, `git rev-list --left-right --count HEAD...@{upstream}` (at most 6 places at once, two runs each); `hc machine ls --json`, `hc machine rm`, `hc machine add`, `hc label` (a dragged session's terminals). The menu runs `git rev-parse --show-toplevel` and `git rev-parse --path-format=absolute --git-common-dir` once when it opens. `sh` runs only for the test hook.
 - **Files outside its folder**: `watchFolder` on local repos' git folders. With the test hook on, it reads `data/smoke/summit-spaces.json` and writes `data/smoke-state/summit-spaces.json` in the Herdr home.
 - **Art**: `icons/folder.svg` and `icons/folder-open.svg` are Lucide's folder icons (ISC licence), the same files as Summit Files' copies. Every other icon is Herdr's: `mods/workspace-chrome/` (chevrons, plus, folder-plus, square-pen, git-branch, folder, minus, x, terminal, spinner, branch, monitor, server) and `mods/pane/close.svg`. Program icons come from each pane's `program`.
 
@@ -106,6 +112,7 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
 
 - `groups.js` lives twice, in each mod's folder, because a mod imports only from its own folder. The copies must stay the same except their first comment line; `tests/spaces.test.mjs` compares them from line 2.
 - The folder icons must stay byte-identical to `summit-files/mods/summit-files/icons/` (the repo's `harness/tests/shared-copies.test.mjs`).
+- **A session moves by its labels, not by a command.** Herdr has no command that moves a pane to another space. A terminal shows where its `herdr.space` and `herdr.tab` labels say, but only once it has no pane: labelling a terminal that still has one moves nothing. So park first, wait until its pane is gone (parking is acknowledged before it is done), then label. A tab id Herdr doesn't know (`tb` and 32 hex digits) becomes a new tab. Labels hold ids of their own machine, which is why the move stays on this computer.
 - Rows select on mouse up after their own press, not `on_click`, because the same press may start a drag. The count toggle and the close button stop the mouse-down so their click doesn't also select or fold the space.
 - The order sync runs from `render`: it simulates the whole batch of `space.move` calls so later indexes include earlier moves, and only tries again after 1 s and once every machine it moved spaces on is `ready`. Without that it fights Herdr's echo and loops.
 - `space.new` doesn't return the new space's id to a mod, hence the pending key: Spaces' 250 ms timer puts the first unknown space into the group and drops the key after 20 s.
@@ -122,7 +129,7 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
 
 **After installing** (the installing agent or the person):
 
-- `mods/summit-spaces/` (`main.js`, `sessions.js`, `model.js`, `groups.js`, `icons/`, `mod.json`) and `mods/summit-spaces-menu/` (`main.js`, `groups.js`, `mod.json`) are in the Herdr home.
+- `mods/summit-spaces/` (`main.js`, `sessions.js`, `model.js`, `groups.js`, `move.js`, `icons/`, `mod.json`) and `mods/summit-spaces-menu/` (`main.js`, `groups.js`, `mod.json`) are in the Herdr home.
 - No keys were merged: the package has none.
 - Both `herdr-app check` runs print `check passed: …` and exit 0.
 - `layout.error` in the Herdr home is absent, or unchanged if it was there before.
@@ -139,6 +146,6 @@ How sessions are named: a tab someone named, holding one agent, keeps its name u
 
 - `harness/test summit-spaces` passes. It runs the repo-wide `harness/tests/shared-copies.test.mjs` first (it also checks that the group folder icons equal Summit Files' copies), then the package's `tests/` with the repo's `harness/`:
   - `tests/spaces.test.mjs`: session naming, the lit row, the group functions, the two `groups.js` copies;
-  - `tests/spaces-view.test.mjs`: the list, folding, groups, drags, menus opened, Herdr's order, New space here;
+  - `tests/spaces-view.test.mjs`: the list, folding, groups, drags, menus opened, Herdr's order, New space here, and a session dragged to another space (an agent, a whole tab, a named tab, onto a session, onto its own space, to another machine, a failed move);
   - `tests/spaces-menu.test.mjs`: both menus and the name dialog;
-  - `tests/live.sh`: groups made, renamed, filled, reordered, closed and deleted in a private Herdr, with Herdr's order following.
+  - `tests/live.sh`: groups made, renamed, filled, reordered, closed and deleted in a private Herdr, with Herdr's order following; a session moved to another space with its terminal still running and its tab's name kept, and a space closing when its only session moves away.

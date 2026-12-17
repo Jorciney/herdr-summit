@@ -37,12 +37,15 @@ export function sessionsOf(w, ag, ps, f) {
         const own = tab.named && agents.length === 1 && tab.name !== a.program?.name;
         const name = own ? tab.name
           : a.pane_name || telling(a.title, a.address, a.program) || a.program?.name || tab.name;
-        out.push({ key: a.address, kind: "agent", tab, pane: a.pane, program: a.program, name, status: a.status, since: a.since, panes: inTab.length, focused: w.active && a.pane === f?.pane });
+        // `terminals`: what a drag to another space takes along; `keeps`: the tab's name that goes with it.
+        out.push({ key: a.address, kind: "agent", tab, pane: a.pane, program: a.program, name, status: a.status, since: a.since, panes: inTab.length, focused: w.active && a.pane === f?.pane,
+          terminals: [a.address], keeps: tab.named && inTab.length === 1 ? tab.name : null });
       }
     } else if (inTab.length) {
       const lead = inTab.find((p) => p.focused) ?? inTab[0];
       const name = tab.named ? tab.name : lead.name || telling(lead.title, lead.terminal, lead.program) || lead.program?.name || tab.name;
-      out.push({ key: tab.id, kind: "tab", tab, pane: lead.pane, program: lead.program, name, detail: base(lead.cwd), panes: inTab.length, focused: w.active && inTab.some((p) => p.pane === f?.pane) });
+      out.push({ key: tab.id, kind: "tab", tab, pane: lead.pane, program: lead.program, name, detail: base(lead.cwd), panes: inTab.length, focused: w.active && inTab.some((p) => p.pane === f?.pane),
+        terminals: inTab.map((p) => p.terminal), keeps: tab.named ? tab.name : null });
     }
   }
   // The keyboard on a pane without a row (a mod pane, a shell beside an agent): its tab's first row.

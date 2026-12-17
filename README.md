@@ -24,6 +24,7 @@ For one package only, give it that package's folder. More: [Getting started](sum
 | [`summit-find-in-files`](summit-find-in-files/) | ⌘⇧F: search text in the repo |
 | [`summit-spaces`](summit-spaces/) | Spaces with their agents and status |
 | [`summit-tabs`](summit-tabs/) | Tab bar with Files and Git buttons |
+| [`summit-cockpit`](summit-cockpit/) | Optional second layout: Summit with [Cockpit](https://github.com/quaresc/cockpit)'s Home, Inbox, To-do and Runbook as screens |
 
 ## Development
 

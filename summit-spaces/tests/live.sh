@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # summit-spaces' live tests, in a private Herdr (harness/live) with only summit-spaces installed, on a
 # small layout of its own (Spaces as the sidebar, the tab beside it): groups made, renamed, filled,
-# reordered, closed and deleted, Herdr's order following them, and showing a space opening its group.
-# A script can't right-click or drag: the group actions go through data/smoke/summit-spaces.json
+# reordered, closed and deleted, Herdr's order following them, showing a space opening its group,
+# and a session moved to another space (as a drag does), its terminal still running.
+# A script can't right-click or drag: the group actions and the move go through data/smoke/summit-spaces.json
 # (harness/live turns its test hooks on).
 ART=${ART:-${TMPDIR:-/tmp}/summit-live/summit-spaces}
 . "$(dirname "$0")/../../harness/live/lib.sh"
@@ -66,4 +67,24 @@ ask '[{"op": "delete", "group": "Clients"}]'
 expect "Delete: Clients goes" summit-spaces "$(groups)" "Later: alpha"
 same "its spaces stay, in no group" "$(state summit-spaces '" ".join(n for n in d.get("loose", []) if n in ("alpha","beta","gamma"))')" "beta gamma"
 noerr "after deleting a group" deleted
+
+step "Moving a session to another space"
+herdr-app do tab.new --space "$alpha" --name mover --focus false >/dev/null
+sessions() { printf '%s' "' '.join(d.get('sessions', {}).get('$1', []))"; }
+expect "alpha has a second session, mover" summit-spaces "'mover' in d.get('sessions', {}).get('alpha', [])" True
+mover=$(herdr-app ls | json '[x["terminal"] for s in d["spaces"] for t in s["tabs"] if t["name"] == "mover" for x in t["terminals"]][0]')
+ask '[{"op": "session", "session": "mover", "space": "beta"}]'
+expect "mover dragged onto beta: it is under beta" summit-spaces "'mover' in d.get('sessions', {}).get('beta', [])" True
+expect "and no longer under alpha" summit-spaces "'mover' in d.get('sessions', {}).get('alpha', [])" False
+same "it is the same terminal, still running" "$(hc get "$mover" --json | json 'd["state"]')" live
+same "in a tab of beta that kept its name" "$(herdr-app ls | json '[s["name"] for s in d["spaces"] for t in s["tabs"] if t["name"] == "mover" and any(x["terminal"] == "'"$mover"'" for x in t["terminals"])]')" "['beta']"
+noerr "after moving a session" moved
+
+step "Moving a space's only session"
+delta=$(herdr-app do space.new --name delta --tab only --folder "$(cd "$LIVE_BASE/alpha" && pwd -P)" --focus false | json 'd["space"]')
+expect "delta has one session, only" summit-spaces "'only' in d.get('sessions', {}).get('delta', [])" True
+ask '[{"op": "session", "session": "only", "space": "beta"}]'
+expect "only dragged onto beta: it is under beta" summit-spaces "'only' in d.get('sessions', {}).get('beta', [])" True
+same "delta, left without a tab, closed as Herdr closes a space with its last tab" "$(herdr-app ls | json '"delta" in [s["name"] for s in d["spaces"]]')" False
+noerr "after moving a space's only session" emptied
 finish

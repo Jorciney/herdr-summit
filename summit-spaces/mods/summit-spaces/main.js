@@ -8,11 +8,13 @@
 // And space groups (groups.js): folders above the spaces in no group, opened and closed with a
 // click, made with the header's folder button, changed from their right-click menu and the
 // spaces' (summit-spaces-menu), filled by dragging spaces onto them. Their order is Herdr's order.
-// The live tests drive the groups through data/smoke/summit-spaces.json (see takeRequests).
+// A session dragged onto another space moves there, as a new tab (move.js).
+// The live tests drive the groups and that move through data/smoke/summit-spaces.json (see takeRequests).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile, appHome, checking } from "herdr";
+import { spaces, machines, panes, agents, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile, appHome, checking } from "herdr";
+import { refusal, moveSession } from "./move.js";
 import { sessionsOf, foldToggle, withSessions, mark } from "./sessions.js";
 import { read, create, rename, remove, assign, moveTo, shift, groupOf, arrange, calling } from "./groups.js";
 
@@ -25,6 +27,17 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
+}
+
+// On a layout with screens (Summit Cockpit: a stack "center" with the terminals as its child "work",
+// see summit-tabs), a click on a space or a session means its terminals: Work is shown.
+export function toWork() {
+  const stack = find(layout(), "center");
+  if (stack?.type !== "stack" || !(stack.children ?? []).some((c) => c.id === "work") || (stack.active ?? stack.children[0].id) === "work") return false;
+  run("layout.select", { stack: "center", child: "work" });
+  // Cockpit keeps the shown screen there.
+  if (stack.children.some((c) => c.content?.mod === "cockpit" || (c.children ?? []).some((k) => k.content?.mod === "cockpit"))) setShared("cockpit.app", "work");
+  return true;
 }
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
@@ -123,6 +136,9 @@ export default class Spaces extends View {
     try { this.groupsFolded = new Set(JSON.parse(localStorage.getItem("groups.folded") ?? "[]")); } catch { this.groupsFolded = new Set(); }
     this.pressedGroup = null;
     this.overGroup = null;
+    // A session being dragged ({ s, from: its space's id }) and the other space under the pointer.
+    this.pressedSession = null;
+    this.overSpace = null;
     // The sessions' ages ("4m") move on without anything else changing.
     cx.timer.every(30000, (cx) => { if (window()?.visible && agents().length) cx.notify(); });
     this.testing = false;
@@ -132,7 +148,7 @@ export default class Spaces extends View {
   // The live tests (tests/live.sh) can't right-click or drag, and groups live in shared state. When
   // the file data/smoke/summit-spaces.on is there (not empty) as the panel starts, it takes requests from
   // data/smoke/summit-spaces.json: a list of { op: "new" | "rename" | "fill" | "empty" | "move" |
-  // "fold" | "delete", group (by name), name, space (by name), by, folded }, done as the menus and a
+  // "fold" | "delete" | "session", group (by name), name, space (by name), by, folded, session }, done as the menus and a
   // drag do; and it writes what it shows to data/smoke-state/summit-spaces.json. Otherwise this
   // is one read of a missing file.
   listenForTests(cx) {
@@ -166,6 +182,14 @@ export default class Spaces extends View {
       else if (o.op === "move" && g) state = shift(state, g.id, o.by);
       else if (o.op === "delete" && g) state = remove(state, g.id);
       else if (o.op === "fold" && g) this.setGroupFolded(g.id, o.folded !== false);
+      // { op: "session", session (by name), space (where it goes, by name) }: what a drag of that row does.
+      else if (o.op === "session" && w) {
+        const ag = agents(), ps = panes(), f = focused();
+        for (const from of spaces()) {
+          const hit = sessionsOf(from, ag, ps, f).find((x) => x.name === o.session);
+          if (hit) { this.sendSession(hit, from, w, cx); break; }
+        }
+      }
     }
     this.saveGroups(state);
     cx.notify();
@@ -179,11 +203,49 @@ export default class Spaces extends View {
       groups: st.groups.map((g) => ({ name: g.name, folded: this.groupsFolded.has(g.id), spaces: rows.filter((r) => r.group === g.id).map((r) => r.w.name) })),
       loose: rows.filter((r) => !r.group).map((r) => r.w.name),
       shown: spaces().find((s) => s.active)?.name ?? null,
+      sessions: Object.fromEntries(spaces().map((w) => [w.name, sessionsOf(w, agents(), panes(), focused()).map((x) => x.name)])),
     };
     const text = JSON.stringify(state);
     if (text === this.published) return;
     this.published = text;
     cx.timer.after(1, () => exec("sh", ["-c", 'mkdir -p "$(dirname "$2")" && printf %s "$1" > "$2"', "state", text, `${appHome()}/data/smoke-state/summit-spaces.json`]).catch(() => null));
+  }
+
+  toWork() { return toWork(); }
+
+  // A session's row was pressed: a drag starts, or a click.
+  pressSession(s, w) {
+    this.pressedSession = { s, from: w.id };
+    this.overSpace = null;
+  }
+
+  // The pointer is over the space `w` (its row or one of its sessions) with a session held.
+  sessionOver(w, cx) {
+    if (!this.pressedSession) return false;
+    const over = w.id === this.pressedSession.from ? null : w.id;
+    if (over !== this.overSpace) { this.overSpace = over; cx.notify(); }
+    return true;
+  }
+
+  // Released over the space `w`: the held session goes there. True when a session was held.
+  dropSession(w, cx) {
+    const held = this.pressedSession;
+    if (!held) return false;
+    this.pressedSession = null; this.overSpace = null;
+    this.sendSession(held.s, spaces().find((x) => x.id === held.from), w, cx);
+    cx.notify();
+    return true;
+  }
+
+  sendSession(s, from, to, cx) {
+    const no = refusal(from, to);
+    if (no === "same") return;
+    if (no) { notify({ title: "Can't move it there", body: no, level: "warning" }); return; }
+    cx.spawn(async (cx) => {
+      const failed = await moveSession(s, to, { run, hc, panes, spaces, sleep: (ms) => cx.sleep(ms) });
+      if (failed) notify({ title: `Couldn't move ${s.name} to ${to.name}`, body: failed, level: "error" });
+      cx.notify();
+    });
   }
 
   checkNew(cx) {
@@ -485,7 +547,7 @@ export default class Spaces extends View {
         cx.notify();
       }) : null;
       // The tree line runs under the space's avatar, or under a worktree's branch icon.
-      return withSessions(this.row(r, t, fold), t, folded ? [] : list, r.tree ? 36 : 16, this);
+      return withSessions(this.row(r, t, fold), t, folded ? [] : list, r.tree ? 36 : 16, this, r.w);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -620,6 +682,7 @@ export default class Spaces extends View {
         if (this.overGroup !== over || this.over !== null) { this.overGroup = over; this.over = null; cx.notify(); }
       })
       .on_mouse_up("left", (_e, cx) => {
+        if (this.pressedSession) { this.pressedSession = null; this.overSpace = null; cx.notify(); return; }
         const space = this.pressed, from = this.pressedGroup, over = this.overGroup;
         this.pressed = null; this.over = null; this.pressedGroup = null; this.overGroup = null;
         if (space !== null && over === g.id) {
@@ -683,6 +746,8 @@ export default class Spaces extends View {
       .rounded(8)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      // A session held over this space: it lands here.
+      .when(this.pressedSession !== null && this.overSpace === w.id, (el) => el.bg(t.selected).border_1().border_color(t.accent))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
@@ -694,6 +759,7 @@ export default class Spaces extends View {
         this.over = w.id;
       })
       .on_mouse_move((_e, cx) => {
+        if (this.sessionOver(w, cx)) return;
         if (this.pressedGroup !== null) {
           if (this.overGroup !== group) { this.overGroup = group; cx.notify(); }
           return;
@@ -707,6 +773,7 @@ export default class Spaces extends View {
         }
       })
       .on_mouse_up("left", (_e, cx) => {
+        if (this.dropSession(w, cx)) return;
         const from = this.pressed;
         const over = this.over;
         const fromGroup = this.pressedGroup, overGroup = this.overGroup;
@@ -725,7 +792,9 @@ export default class Spaces extends View {
         } else if (from === w.id) {
           // A click on the shown space folds or opens its sessions; on another one, it shows that
           // space with its sessions open, so the agent it shows is in view.
-          if (w.active && !this.sessionsFolded.delete(w.id)) this.sessionsFolded.add(w.id);
+          // From another screen (Summit Cockpit), the click only shows the terminals.
+          if (toWork() && w.active) { /* its sessions stay as they are */ }
+          else if (w.active && !this.sessionsFolded.delete(w.id)) this.sessionsFolded.add(w.id);
           else if (!w.active) {
             run("space.select", { id: w.id });
             this.sessionsFolded.delete(w.id);
@@ -758,7 +827,7 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => run("space.select", { id: w.id }))
+      .on_click(() => { run("space.select", { id: w.id }); toWork(); })
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
@@ -800,7 +869,7 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.pressedGroup = null; this.overGroup = null; cx.notify(); })
+        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.pressedGroup = null; this.overGroup = null; this.pressedSession = null; this.overSpace = null; cx.notify(); })
         .children(list));
   }
 }

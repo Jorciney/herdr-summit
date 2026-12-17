@@ -1,6 +1,6 @@
 # Summit Tabs
 
-The tab bar across the top of the Summit layout. On the left is a small colored square for the space you are in, with its first letter or emoji. Next come that space's tabs as rounded pills. Each shows its program's icon, a name that follows the agent's live title, and a spinner or dot when the agent is working or needs you. On the right are a + button for a new tab, and Files and Git buttons that open the side panel. Each space remembers which panel it had open.
+The tab bar across the top of the Summit layout. On the left is a small colored square for the space you are in, with its first letter or emoji. Next come that space's tabs as rounded pills. Each shows its program's icon, a name that follows the agent's live title, and a spinner or dot when the agent is working or needs you. On a layout with screens (Summit Cockpit), a button per screen comes between the chip and the tabs: Home, Work, Inbox, To-do, Runbook. On the right are a + button for a new tab, and Files and Git buttons that open the side panel. Each space remembers which panel it had open.
 
 ![Summit Tabs](preview.png)
 
@@ -42,6 +42,7 @@ The bar fills its block: 42px high in Summit, across the work column, from the s
   - its name, cut with an ellipsis past 170px;
   - its status mark, if any;
   - on the shown tab only, a 12px close cross in `dim`.
+- **Screens**, only on a layout that has them (see "The layout it expects"): after the chip's divider, a button per screen, then another divider. Each is 26px high, 8px side padding, 6px corners, 12px text, its name only. The shown screen has a `selected` fill and `foreground` text; the others a `chrome` fill and `muted` text.
 - **+** A 26px square with 6px corners and `dim` text.
 - **Files** and **Git.** 26px high, 8px side padding, 6px corners, 12px text, a 14px icon then the label. The one whose panel is open has a `selected` fill and `foreground` text. Otherwise they have a `chrome` fill and `muted` text. Files shows only when Files is among the panels chosen in Herdr's welcome (or before the welcome has saved a choice). Git is always there.
 
@@ -92,6 +93,13 @@ A tab with a zoomed pane has " Z" after its name.
 
 Hovering a button gives it the `hover` fill.
 
+**Screens.** Only on a layout that has them.
+
+- A screen's button shows that screen.
+- Picking a tab while another screen is shown also shows Work, where the tab's panes are.
+- When the shown space or tab changes by any other route (the Agents list, a key, a command) while Inbox, To-do or Runbook is shown, Work is shown too. Not from Home: Cockpit shows an agent beside Home and goes to Work itself.
+- Files and Git, pressed while another screen is shown, show Work and open the panel on their view; from there they never close it.
+
 **The side panel each space remembers.**
 
 - Each space keeps its own side panel: Files, Git, or closed.
@@ -118,6 +126,10 @@ Hovering a button gives it the `hover` fill.
 - `panel-body`: a stack inside `panel`, with children `files` (`summit-files`) and `graph` (`summit-git`);
 - root `titlebar: "none"` and `traffic_lights` (`[12, 16]` in Summit).
 
+A layout may also have **screens**: a stack with the id `center` whose children include one with the id `work`, holding `main` and `panel`. Summit Cockpit's `layouts/summit-cockpit.json` has `home`, `work`, `inbox`, `todo` and `runbook`. Each visible child gets a button, named Home, Work, Inbox, To-do or Runbook for those ids, else after its id. Summit's own layout has no `center` stack, so no screen buttons.
+
+A layout's `panel-body` may also have a child with the id `show` (Summit Cockpit's Artifacts view). The bar then has a third panel button after Git, "Artifacts" (`artifacts.svg`), which behaves as Files and Git do and is remembered per space as `"show"`.
+
 The mod finds nodes by id in `layout()`.
 
 **Herdr functions.** From `herdr`:
@@ -139,6 +151,7 @@ From `gpui-kit` and `gpui-base`: `div`, `svg`, `image`, `h_flex`, `ScrollHandle`
 | Wheel | `tab.next`, `tab.prev` |
 | Open the side panel | `layout.select {stack: "panel-body", child}` then `layout.show {id: "panel"}` |
 | Close the side panel | `layout.hide {id: "panel"}` |
+| Show a screen | `layout.select {stack: "center", child}`; when a screen of the stack is Cockpit's (`cockpit` mod), also `setShared("cockpit.app", child)`, and for a Cockpit screen `cockpit.show:<child>`, as Cockpit's own navigation does |
 | Chip | `mod.open {name: "picker"}` |
 | Window buttons | `window.minimize`, `window.maximize`, `window.close` |
 
@@ -181,6 +194,7 @@ Summit added:
 - the space chip and its divider;
 - Git in place of Changes, and the `workspace.panels` default `["files"]`;
 - Files and Git toggling through one function (shared with the test hook);
+- the screen buttons;
 - the test hook;
 - its own copies of the window-button icons.
 
@@ -197,8 +211,8 @@ Summit added:
 - **Every tab is listed.** This includes tabs put away with `tab.settle`, which Summit doesn't use. `tab.next`/`tab.prev` skip them.
 - **Spaces are never forgotten.** `panels` keeps the entries of spaces that have closed.
 - **Test hook.** When `data/smoke/summit-tabs.on` exists and is not empty as the bar starts, it does two things:
-  - it takes `[{ "op": "panel", "id": "files" | "graph" }]` requests from `data/smoke/summit-tabs.json`, as clicks on Files or Git;
-  - it writes `{ space, tabs, panel, buttons }` to `data/smoke-state/summit-tabs.json`.
+  - it takes `[{ "op": "panel", "id": "files" | "graph" }]` and `[{ "op": "screen", "id": … }]` requests from `data/smoke/summit-tabs.json`, as clicks on Files or Git or on a screen's button;
+  - it writes `{ screens, screen, space, tabs, panel, buttons }` to `data/smoke-state/summit-tabs.json`.
 
   Without that file the hook does nothing. Keep it behind `checking()`.
 
@@ -206,7 +220,7 @@ Summit added:
 
 **After installing** (the installing agent or the person):
 
-- `mods/summit-tabs/` in the Herdr home holds `main.js`, `mod.json` and the four `win-*.svg` icons.
+- `mods/summit-tabs/` in the Herdr home holds `main.js`, `mod.json` `artifacts.svg` and the four `win-*.svg` icons.
 - No keys were merged: the package has none.
 - `herdr-app check <Herdr home>/mods/summit-tabs` prints `check passed: …` and exits 0.
 - `layout.error` in the Herdr home is absent, or unchanged if it was there before.
@@ -231,8 +245,9 @@ Summit added:
   - without `files` in `workspace.panels` there is no Files button and no Changes button, but Git is there;
   - switching spaces closes the panel for a space that never had one, and restores Git for the space that had it;
   - a wheel notch runs `tab.next` or `tab.prev`;
-  - window buttons appear and work where the system draws none.
-- The package has no live test of its own. `harness/test summit` runs `summit/tests/live.sh` in a private Herdr with the Summit layout. Its tab bar steps:
+  - window buttons appear and work where the system draws none;
+  - no screen buttons without a `center` stack; with one, a button per screen by its name; a screen's button selects it and tells Cockpit; Work sends Cockpit no command; picking a tab, or Files, from another screen goes to Work.
+- The package has no live test of its own. `harness/test summit-cockpit` drives the screen buttons in a private Herdr. `harness/test summit` runs `summit/tests/live.sh` in a private Herdr with the Summit layout. Its tab bar steps:
   - the bar shows the workspace's space and its one tab;
   - Files opens the Files panel;
   - Git switches the panel to Git;

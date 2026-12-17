@@ -15,13 +15,14 @@ It follows [RECIPE.md](RECIPE.md): it tells you what the mod runs before copying
 ## Use
 
 - Click a session to go to it; drag a space onto a group to put it there.
+- Drag a session onto another space to move it there. It becomes a new tab of that space; the terminal keeps running, and a tab you named keeps its name. A tab without an agent moves with all its terminals (their split is not kept). A space left without a tab closes, as it does when you close its last tab. This works between spaces on this computer, not to or from another machine.
 - Right-click a space or a group for its menu. Herdr's own order (⌃1, ⌃2, …) follows the list.
 
 ## Needs
 
 - `git` for the branch after a name and the worktree items (optional).
 
-It runs `git` in each space's folder and `hc machine ls` every 15 s. No network.
+It runs `git` in each space's folder and `hc machine ls` every 15 s, and `hc label` on the terminals of a session you drag to another space. No network.
 
 ## Licence
 

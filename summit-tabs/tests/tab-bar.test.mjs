@@ -166,3 +166,89 @@ test("where the system draws no window buttons, the bar draws them", async () =>
   await view.click("minimize"); await view.click("maximize"); await view.click("close-window");
   assert.deepEqual(world.runs.map((r) => r.name), ["window.minimize", "window.maximize", "window.close"]);
 });
+
+// A layout with screens: the work area is one child of a stack "center", beside Cockpit's views.
+function screensLayout(active = "home") {
+  const base = summitLayout();
+  const cockpit = (app) => ({ id: app, type: "block", content: { mod: "cockpit", props: { app } } });
+  base.children[1] = { id: "main-area", type: "column", children: [{ id: "tabs", type: "block" },
+    { id: "center", type: "stack", active, children: [cockpit("home"), { id: "work", type: "row", children: [{ id: "main", type: "block" }] }, cockpit("inbox"), cockpit("todo"), cockpit("runbook")] }] };
+  return base;
+}
+
+test("without screens in the layout, the bar has no screen buttons", async () => {
+  const view = await mount(MOD);
+  assert.equal(find(view.render(), "screen-home"), null);
+  assert.equal(find(view.render(), "screen-work"), null);
+});
+
+test("a layout with screens gets a button for each, by its name", async () => {
+  world.layout = screensLayout();
+  const view = await mount(MOD);
+  const names = ["home", "work", "inbox", "todo", "runbook"].map((id) => textOf(find(view.render(), `screen-${id}`)));
+  assert.deepEqual(names, ["Home", "Work", "Inbox", "To-do", "Runbook"]);
+});
+
+test("a screen's button shows it, and tells Cockpit which of its views has the keyboard", async () => {
+  world.layout = screensLayout();
+  const view = await mount(MOD);
+  await view.click("screen-todo");
+  assert.deepEqual(ran("layout.select"), [{ stack: "center", child: "todo" }]);
+  assert.equal(world.shared["cockpit.app"], "todo");
+  assert.ok(world.runs.some((r) => r.name === "cockpit.show:todo"));
+});
+
+test("Work shows the terminals again, without a command to Cockpit", async () => {
+  world.layout = screensLayout("todo");
+  const view = await mount(MOD);
+  await view.click("screen-work");
+  assert.deepEqual(ran("layout.select"), [{ stack: "center", child: "work" }]);
+  assert.equal(world.shared["cockpit.app"], "work");
+  assert.equal(world.runs.some((r) => r.name.startsWith("cockpit.show:")), false);
+});
+
+test("picking a tab while another screen is shown goes to Work", async () => {
+  world.layout = screensLayout("home");
+  const view = await mount(MOD);
+  await view.trigger("tab-t2", "on_mouse_down:left", { click_count: 1 });
+  await view.trigger("tab-t2", "on_mouse_up:left");
+  assert.deepEqual(ran("tab.select"), [{ id: "t2" }]);
+  assert.deepEqual(ran("layout.select"), [{ stack: "center", child: "work" }]);
+});
+
+test("Files and Git open beside the terminals: from another screen they go to Work first", async () => {
+  world.layout = screensLayout("home");
+  const view = await mount(MOD);
+  await view.click("panel-files");
+  assert.deepEqual(ran("layout.select"), [{ stack: "center", child: "work" }, { stack: "panel-body", child: "files" }]);
+});
+
+test("showing another tab or space by any route (the Agents list, a key) leaves Inbox for Work", async () => {
+  world.layout = screensLayout("inbox");
+  const view = await mount(MOD);
+  view.render();
+  assert.deepEqual(ran("layout.select"), []);
+  show("s2");
+  view.render();
+  assert.deepEqual(ran("layout.select"), [{ stack: "center", child: "work" }]);
+});
+
+test("Home stays: Cockpit shows an agent beside it, and goes to Work itself", async () => {
+  world.layout = screensLayout("home");
+  const view = await mount(MOD);
+  view.render();
+  show("s2");
+  view.render();
+  assert.deepEqual(ran("layout.select"), []);
+});
+
+test("Artifacts: a third panel button, only on a layout whose panel has that view", async () => {
+  const view = await mount(MOD);
+  assert.equal(find(view.render(), "panel-show"), null);
+  world.layout = summitLayout();
+  world.layout.children[2].children[0].children.push({ id: "show" });
+  assert.equal(textOf(find(view.render(), "panel-show")), "Artifacts");
+  await view.click("panel-show");
+  assert.deepEqual(ran("layout.select"), [{ stack: "panel-body", child: "show" }]);
+  assert.deepEqual(ran("layout.show"), [{ id: "panel" }]);
+});

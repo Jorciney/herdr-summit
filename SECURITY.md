@@ -9,7 +9,8 @@ Herdr mods are trusted code: they run with your rights, can run programs and can
 | summit-viewer | `git`, `find`, `sh`, `mkdir`, `open`, `hc read`; `summit-open` also `python3` and `herdr-app` | reads the files you open; writes the files you edit, unsaved copies and image links under the Herdr home's `data/` | none; links in a page open in your browser |
 | summit-files | `sh`, `git`, `open`, `pbcopy`, `trash` | changes files in the shown folder only when you ask (paste, move, rename, delete, trash, restore, add to `.gitignore`); reads and removes requests in `data/open/` | none |
 | summit-git | `git`, `find`, `env` | changes your repos only through the Git actions you pick | Fetch, Pull and Push reach your repos' own remotes, never prompting for a login; no web requests |
-| summit-spaces | `git` in each space's folder; `hc machine ls` every 15 s; `hc machine rm` / `add` only when you click Connect | watches local repos' git folders | none |
+| summit-spaces | `git` in each space's folder; `hc machine ls` every 15 s; `hc machine rm` / `add` only when you click Connect; `hc label` on the terminals of a session you drag to another space | watches local repos' git folders | none |
+| summit-cockpit (Artifacts) | `git rev-parse` in the shown space's folder; `open <link>` when you click a page. The optional `summit-artifact-hook` (a Claude Code hook you add yourself): `python3`, `git rev-parse` | reads and watches `data/summit-artifacts/` in the Herdr home; the hook appends to `index.jsonl` there | none |
 | summit-tabs | none | none | none |
 | summit-go-to-file | `git`, `python3`, `open`, `sh`, `rm` | writes a file list to the system's temp folder | none |
 | summit-find-in-files | `sh` with `git grep` or `grep` | reads the files it searches | none |

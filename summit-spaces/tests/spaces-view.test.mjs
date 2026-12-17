@@ -143,3 +143,114 @@ test("New space here: the next new space goes into that group", async () => {
   assert.equal(world.shared["summit-spaces.groups"].of.s9, "g2");
   assert.equal(world.shared["summit-spaces.groups.pending"], null);
 });
+
+// A press on a session, the pointer over another space, and a release there.
+const dragSession = async (view, session, onto) => {
+  await view.trigger(`session-${session}`, "on_mouse_down:left");
+  await view.trigger(onto, "on_mouse_move");
+  await view.trigger(onto, "on_mouse_up:left");
+  // The fake's panes and tabs never change: the move waits its longest for both, a turn at a time.
+  for (let i = 0; i < 6; i++) await view.settle();
+};
+const labels = () => world.execs.filter((e) => e.cmd === "hc" && e.args[0] === "label").map((e) => e.args);
+
+test("dragging an agent onto another space moves its terminal there, as a new tab", async () => {
+  world_(["api", "web"]);
+  const view = await mount(MOD, null);
+  await dragSession(view, "ag", "space-s2");
+  assert.deepEqual(world.runs.filter((r) => r.name === "terminal.park").map((r) => r.args), [{ terminal: "ag" }]);
+  assert.equal(labels().length, 1);
+  const [, terminal, space, tab] = labels()[0];
+  assert.equal(terminal, "ag");
+  assert.equal(space, "herdr.space=s2");
+  assert.match(tab, /^herdr\.tab=tb[0-9a-f]{32}$/);
+});
+
+test("dragging a terminal's row moves every terminal of its tab, together", async () => {
+  world_(["api", "web"]);
+  world.panes.push({ pane: "p2b", tab: "t2", space: "s2", terminal: "a2b", cwd: "/w/web", program: zsh, status: "idle" });
+  const view = await mount(MOD, null);
+  await dragSession(view, "t2", "space-s1");
+  assert.deepEqual(world.runs.filter((r) => r.name === "terminal.park").map((r) => r.args.terminal).sort(), ["a2", "a2b"]);
+  assert.deepEqual(labels().map((a) => a[1]).sort(), ["a2", "a2b"]);
+  assert.equal(new Set(labels().map((a) => a[3])).size, 1);
+  assert.ok(labels().every((a) => a[2] === "herdr.space=s1"));
+});
+
+test("a tab you named keeps its name in the other space", async () => {
+  world_(["api", "web"]);
+  world.spaces[1].tabs[0] = { ...world.spaces[1].tabs[0], name: "server", named: true };
+  const view = await mount(MOD, null);
+  await dragSession(view, "t2", "space-s1");
+  const tab = labels()[0][3].slice("herdr.tab=".length);
+  assert.deepEqual(world.runs.find((r) => r.name === "tab.rename")?.args, { id: tab, name: "server" });
+});
+
+test("dropping a session on another space's session moves it to that space", async () => {
+  world_(["api", "web"]);
+  const view = await mount(MOD, null);
+  await dragSession(view, "ag", "session-t2");
+  assert.equal(labels()[0]?.[2], "herdr.space=s2");
+});
+
+test("dropping a session on its own space moves nothing", async () => {
+  world_(["api", "web"]);
+  const view = await mount(MOD, null);
+  await dragSession(view, "ag", "space-s1");
+  assert.equal(world.runs.filter((r) => r.name === "terminal.park").length, 0);
+  assert.equal(labels().length, 0);
+});
+
+test("a session can't be dragged to a space on another machine: it says so", async () => {
+  world_(["api", "web"]);
+  world.spaces[1].machine = "vps";
+  const view = await mount(MOD, null);
+  await dragSession(view, "ag", "space-s2");
+  assert.equal(world.runs.filter((r) => r.name === "terminal.park").length, 0);
+  assert.equal(world.notifications.length, 1);
+});
+
+test("when the move fails, the terminal gets its pane back and it says so", async () => {
+  world_(["api", "web"]);
+  world.exec = (cmd, args) => (cmd === "hc" && args[0] === "label" ? { code: 1, stdout: "", stderr: "no such terminal" } : null);
+  const view = await mount(MOD, null);
+  await dragSession(view, "ag", "space-s2");
+  assert.deepEqual(world.runs.find((r) => r.name === "terminal.keep")?.args, { terminal: "ag", place: "tab" });
+  assert.equal(world.notifications.at(-1)?.level, "error");
+});
+
+// A layout with screens (Summit Cockpit): the terminals are the child "work" of a stack "center".
+const screens = (active) => { world.layout = { id: "root", type: "row", children: [{ id: "sidebar", type: "column", size: { px: 268 }, children: [] },
+  { id: "center", type: "stack", active, children: [{ id: "home", type: "block", content: { mod: "cockpit" } }, { id: "work", type: "row", children: [] }, { id: "inbox", type: "block", content: { mod: "cockpit" } }] }] }; };
+const selects = () => world.runs.filter((r) => r.name === "layout.select").map((r) => r.args);
+
+test("clicking a space while another screen is shown goes to the terminals", async () => {
+  world_(["api", "web"]); screens("inbox");
+  const view = await mount(MOD, null);
+  await click(view, "space-s2");
+  assert.deepEqual(selects(), [{ stack: "center", child: "work" }]);
+  assert.equal(world.shared["cockpit.app"], "work");
+});
+
+test("so does clicking the shown space, without folding its sessions", async () => {
+  world_(["api", "web"]); screens("home");
+  const view = await mount(MOD, null);
+  await click(view, "space-s1");
+  assert.deepEqual(selects(), [{ stack: "center", child: "work" }]);
+  assert.match(text(view), /Fix the login/);
+});
+
+test("and clicking a session", async () => {
+  world_(["api", "web"]); screens("inbox");
+  const view = await mount(MOD, null);
+  await view.trigger("session-ag", "on_mouse_down:left");
+  await view.click("session-ag");
+  assert.deepEqual(selects(), [{ stack: "center", child: "work" }]);
+});
+
+test("on Work, or on a layout without screens, a click selects no screen", async () => {
+  world_(["api", "web"]); screens("work");
+  const view = await mount(MOD, null);
+  await click(view, "space-s2");
+  assert.deepEqual(selects(), []);
+});
